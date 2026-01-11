@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Backup Eterno</title>
+    <style>
+        :root { --blue: #0061ff; --bg: #000; }
+        body { margin: 0; background: var(--bg); font-family: sans-serif; color: white; display: flex; align-items: center; justify-content: center; height: 100vh; text-align: center; }
+        .card { background: #1a1a1a; padding: 40px 20px; border-radius: 30px; width: 85%; max-width: 350px; border: 1px solid #333; box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
+        .icon { font-size: 50px; margin-bottom: 10px; }
+        h2 { margin: 10px 0; font-size: 22px; }
+        p { color: #888; font-size: 14px; margin-bottom: 30px; }
+        .btn { background: var(--blue); color: white; border: none; padding: 18px; width: 100%; border-radius: 15px; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.2s; }
+        .btn:active { transform: scale(0.98); opacity: 0.8; }
+        #status { margin-top: 20px; font-size: 13px; min-height: 20px; }
+        .progress-cont { width: 100%; background: #333; height: 6px; border-radius: 10px; margin-top: 15px; display: none; overflow: hidden; }
+        #bar { width: 0%; height: 100%; background: var(--blue); transition: 0.1s; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="icon">☁️</div>
+    <h2>Backup Eterno</h2>
+    <p>Seu PWA está conectado e pronto para salvar arquivos.</p>
+
+    <input type="file" id="inputFoto" style="display:none" onchange="iniciarUpload()">
+    <button class="btn" onclick="document.getElementById('inputFoto').click()">SUBIR ARQUIVO</button>
+
+    <div class="progress-cont" id="pCont">
+        <div id="bar"></div>
+    </div>
+    <div id="status"></div>
+</div>
+
+<script>
+// DADOS TÉCNICOS
+const CONFIG = {
+    key: 'rtd7jtdp6leltvp',
+    secret: '732se9y1qrx9m3c',
+    // 1. GERE UM CÓDIGO NOVO NO NAVEGADOR E COLE AQUI:
+    authCode: 'm24m9QFg2PAAAAAAAAAAPpIEUAgru2MFa1SrPtcA-yY' 
+};
+
+let REFRESH_TOKEN_REAL = localStorage.getItem('dbx_refresh_token');
+
+async function obterToken() {
+    // Troca o código temporário pela "chave eterna" (Refresh Token)
+    if (!REFRESH_TOKEN_REAL) {
+        const p = new URLSearchParams();
+        p.append('code', CONFIG.authCode);
+        p.append('grant_type', 'authorization_code');
+        p.append('client_id', CONFIG.key);
+        p.append('client_secret', CONFIG.secret);
+
+        const r = await fetch('https://api.dropbox.com/oauth2/token', { method: 'POST', body: p });
+        const d = await r.json();
+        
+        if (d.refresh_token) {
+            REFRESH_TOKEN_REAL = d.refresh_token;
+            localStorage.setItem('dbx_refresh_token', d.refresh_token);
+        } else {
+            throw new Error("Código expirado ou inválido. Gere um novo.");
+        }
+    }
+
+    // Usa a "chave eterna" para pedir um acesso de upload válido por 4 horas
+    const p = new URLSearchParams();
+    p.append('grant_type', 'refresh_token');
+    p.append('refresh_token', REFRESH_TOKEN_REAL);
+    p.append('client_id', CONFIG.key);
+    p.append('client_secret', CONFIG.secret);
+
+    const r = await fetch('https://api.dropbox.com/oauth2/token', { method: 'POST', body: p });
+    const d = await r.json();
+    return d.access_token;
+}
+
+async function iniciarUpload() {
+    const fileInput = document.getElementById('inputFoto');
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const status = document.getElementById('status');
+    const bar = document.getElementById('bar');
+    const cont = document.getElementById('pCont');
+
+    status.innerText = "Autenticando...";
+    cont.style.display = 'block';
+
+    try {
+        const token = await obterToken();
+        
+        status.innerText = "Enviando arquivo...";
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', 'https://content.dropboxapi.com/2/files/upload');
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.setRequestHeader('Dropbox-API-Arg', JSON.stringify({
+            path: '/' + file.name,
+            mode: 'add',
+            autorename: true
+        }));
+
+        xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) {
+                const percent = (e.loaded / e.total) * 100;
+                bar.style.width = percent + '%';
+            }
+        };
+
+        xhr.onload = () => {
+            if (xhr.status === 200) {
+                status.innerHTML = "<b style='color:lime'>✅ Sucesso! Salvo no Dropbox.</b>";
+            } else {
+                status.innerHTML = "<b style='color:red'>❌ Erro: " + xhr.status + "</b>";
+                console.error(xhr.responseText);
+            }
+        };
+
+        xhr.send(file);
+    } catch (e) {
+        status.innerHTML = "<b style='color:orange'>⚠️ " + e.message + "</b>";
+    }
+}
+</script>
+
+</body>
+</html>
